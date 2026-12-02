@@ -19,25 +19,46 @@ function esc(value) {
   })[char]);
 }
 
-function saveContactState() {
+async function saveContactState() {
+  const state = { contacts, sent: Array.from(sent) };
+  try { localStorage.setItem(CONTACTS_CACHE_KEY, JSON.stringify(state)); } catch {}
   try {
-    localStorage.setItem(CONTACTS_CACHE_KEY, JSON.stringify({ contacts, sent: Array.from(sent) }));
+    const response = await fetch("/api/contacts", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(state) });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || "Kişi listesi sunucuya kaydedilemedi.");
+    $("#importStatus").textContent = "Kişi listesi sunucuya kaydedildi; diğer tarayıcılarda da görünecek.";
+    return true;
   } catch (error) {
-    console.warn("Kişi listesi tarayıcıya kaydedilemedi:", error);
-    $("#importStatus").textContent = "Tarayıcı depolama alanı dolu olabilir; liste kalıcı kaydedilemedi.";
+    console.error("Contact sync error:", error);
+    $("#importStatus").textContent = "Sunucuya kaydedilemedi. İnternet bağlantısını kontrol edip tekrar dene.";
+    return false;
   }
 }
 
-function restoreContactState() {
+async function loadContactState() {
+  let cached = null;
+  try { cached = JSON.parse(localStorage.getItem(CONTACTS_CACHE_KEY) || "null"); } catch {}
   try {
-    const saved = JSON.parse(localStorage.getItem(CONTACTS_CACHE_KEY) || "null");
-    if (!saved || !Array.isArray(saved.contacts)) return;
-    for (const contact of saved.contacts) {
-      if (contact && contact.id && contact.phone) contacts.push(contact);
-    }
-    if (Array.isArray(saved.sent)) saved.sent.forEach((id) => sent.add(id));
+    const response = await fetch("/api/contacts");
+    const serverState = await response.json();
+    if (!response.ok) throw new Error(serverState.error || "Kişi listesi alınamadı.");
+    const migrateCache = !serverState.updatedAt && Array.isArray(cached?.contacts) && cached.contacts.length > 0;
+    const state = migrateCache ? cached : serverState;
+    contacts.splice(0, contacts.length, ...(Array.isArray(state.contacts) ? state.contacts : []));
+    sent.clear();
+    if (Array.isArray(state.sent)) state.sent.forEach((id) => sent.add(id));
+    try { localStorage.setItem(CONTACTS_CACHE_KEY, JSON.stringify({ contacts, sent: Array.from(sent) })); } catch {}
+    if (migrateCache) await saveContactState();
+    paint();
   } catch (error) {
-    console.warn("Kayıtlı kişi listesi okunamadı:", error);
+    console.error("Contact load error:", error);
+    if (Array.isArray(cached?.contacts)) {
+      contacts.splice(0, contacts.length, ...cached.contacts);
+      sent.clear();
+      if (Array.isArray(cached.sent)) cached.sent.forEach((id) => sent.add(id));
+      paint();
+    }
+    $("#importStatus").textContent = "Sunucu listesine ulaşılamadı; bu tarayıcıdaki kayıtlı kopya gösteriliyor.";
   }
 }
 
@@ -78,7 +99,7 @@ $("#rows").addEventListener("click", (event) => {
     if (!message.trim()) return alert("Önce mesaj yaz.");
     window.open("https://wa.me/" + contact.phone + "?text=" + encodeURIComponent(message), "_blank", "noopener");
     sent.add(contact.id);
-    saveContactState();
+    await saveContactState();
     paint();
   }
 });
@@ -110,7 +131,7 @@ $("#import").addEventListener("click", async () => {
       });
       added++;
     }
-    saveContactState();
+    await saveContactState();
     paint();
     $("#importStatus").textContent = added + " kişi eklendi · " + duplicates + " tekrar/boş numara atlandı · Sayfa: " + result.sheet;
   } catch (error) {
@@ -269,6 +290,6 @@ $("#preview").addEventListener("click", () => {
   $("#previewText").textContent = renderMessage($("#message").value, exampleName) || "Henüz mesaj yazılmadı.";
 });
 
-restoreContactState();
+loadContactState();
 loadTemplates();
 paint();
