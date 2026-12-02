@@ -97,13 +97,13 @@ $("#import").addEventListener("click", async () => {
 
 $("#filter").addEventListener("input", paint);
 
-const femaleNames = new Set(\`
+const femaleNames = new Set(`
 ayse fatma emine hatice zeynep elif merve esra busra büşra seda selin selma sibel serap sevgi sevil sevda ebru ece eylül yağmur yagmur derya dilek gül gul gülşah gulsah özlem ozlem pınar pinar tuğba tugba tuba melis melike melek nur nisa nisanur sümeyye sumeyye rabia rümeysa rumeysa kübra kubra hilal hande hazal aslı asli aslıhan aslihan ceren cansu cansel damla dilara feride feyza gamze gizem gönül gonul hümeyra humeyra ilayda irem jale leyla lale mine naz nazlı nazli neşe nese nuray nurcan öykü oyku pelin rüya ruya şule sule şirin sirin tuğçe tugce yasemin
-\`.trim().split(/\s+/));
+`.trim().split(/\s+/));
 
-const maleNames = new Set(\`
+const maleNames = new Set(`
 ahmet mehmet mustafa ali veli hasan hüseyin huseyin ibrahim ismail osman murat burak cem cenk berk berke kaan kağan kagan emre onur umut serkan hakan tolga oğuz oguz oğuzhan oguzhan yusuf yunus furkan kerem mert alp arda barış baris batuhan berkay doğan dogan erdem erhan fatih fehmi fikret ilker koray levent mahmut metin orhan ömer omer rıza riza salih samet selçuk selcuk sinan tuna uğur ugur volkan yavuz zafer
-\`.trim().split(/\s+/));
+`.trim().split(/\s+/));
 
 function normalizeTurkishName(value) {
   return String(value || "").trim().toLocaleLowerCase("tr")
