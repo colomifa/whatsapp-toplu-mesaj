@@ -3,6 +3,7 @@ import multer from "multer";
 import path from "node:path";
 import fs from "node:fs/promises";
 import { fileURLToPath } from "node:url";
+import { randomUUID } from "node:crypto";
 import * as XLSX from "xlsx";
 const app = express();
 const upload = multer({
@@ -47,7 +48,7 @@ app.post("/api/templates", async (req, res) => {
     const templates = await readTemplates();
     const existingIndex = id ? templates.findIndex((item) => item.id === id) : -1;
     const template = {
-      id: existingIndex >= 0 ? id : crypto.randomUUID(),
+      id: existingIndex >= 0 ? id : randomUUID(),
       name: name.slice(0, 80),
       content: content.slice(0, 10000),
       updatedAt: new Date().toISOString()
