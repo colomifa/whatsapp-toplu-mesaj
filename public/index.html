@@ -2,17 +2,12 @@
 <html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>WhatsApp İletişim Paneli</title><link rel="stylesheet" href="/style.css"></head>
 <body><main class="shell"><header><div class="mark">W</div><div><p class="eyebrow">İLETİŞİM YÖNETİMİ</p><h1>WhatsApp Paneli</h1><p class="muted">Kişileri düzenle, mesajı hazırla, sohbetleri tek tek aç.</p></div></header>
 <section class="stats"><article><span>Toplam kişi</span><strong id="total">0</strong></article><article><span>İzinli kişi</span><strong id="eligible">0</strong></article><article><span>Gönderildi</span><strong id="sent">0</strong></article><article><span>Bekliyor</span><strong id="pending">0</strong></article></section>
-<section class="panel" id="whatsappConnection">
-  <div class="section-head"><div><h2>WhatsApp hesabı</h2><p>WhatsApp Web'i QR kod ile bağla. Oturum Railway'de saklanır.</p></div><span id="waStatus" class="pill no">Bağlı değil</span></div>
-  <div class="upload">
-    <input id="waPassword" type="password" autocomplete="current-password" placeholder="Panel parolası (kurulumdan sonra)">
-    <button id="waConnect">WhatsApp'ı bağla</button>
-    <button id="waLogout" class="secondary" hidden>Bağlantıyı kes</button>
-  </div>
-  <p id="waMessage" class="hint">QR bağlantısı, panel parolası Railway'de tanımlandıktan sonra etkinleşir. Güvenlik için QR kodu parola koruması olmadan gösterilmez.</p>
-  <div id="waQrWrap" hidden style="margin-top:14px;text-align:center"><img id="waQr" alt="WhatsApp bağlantı QR kodu" width="280" height="280"><p class="hint">Telefonunda WhatsApp → Bağlı Cihazlar → Cihaz Bağla yolunu izle ve QR kodu okut.</p></div>
-</section>
+
 <section class="panel"><div><h2>1. Kişileri içe aktar</h2><p>Excel (.xlsx) veya CSV dosyası. Sütunlar: Ad, Telefon, İzin.</p></div></div><div class="upload"><input id="file" type="file" accept=".xlsx,.xls,.csv"><button id="import">Dosyayı yükle</button></div><p class="hint">İlk sayfadaki başlıklar Ad, Telefon ve İzin olmalı. İzin sütununda evet/1 yazan kişiler gönderim listesine alınır. Numara sütununu Excel'de metin olarak biçimlendirmen önerilir.</p><p id="importStatus" class="hint"></p></section>
-<section class="panel"><h2>2. Mesajı hazırla</h2><textarea id="message" rows="4" placeholder="Göndermek istediğin mesajı yaz..."></textarea><div class="actions"><button class="secondary" id="preview">Önizleme</button><span id="previewText" class="hint"></span></div></section>
+<section class="panel"><div class="section-head"><div><h2>2. Mesaj şablonları</h2><p>Şablon seç; yüklediğin dosyadaki kişinin adı mesajın başına otomatik eklensin.</p></div></div>
+<div class="upload"><select id="templateSelect" aria-label="Kayıtlı şablon seç"><option value="">Yeni mesaj şablonu</option></select><input id="templateName" placeholder="Şablon adı (ör. İlk bilgilendirme)"><button id="saveTemplate">Şablonu kaydet</button><button id="deleteTemplate" class="secondary" disabled>Şablonu sil</button></div>
+<textarea id="message" rows="5" placeholder="Mesajını yaz. Kaydedilen şablona kişi adı otomatik eklenir."></textarea>
+<div class="actions"><button class="secondary" id="preview">Önizleme</button><span id="previewText" class="hint"></span></div>
+<p class="hint">Kişi adı, mesajın en başına otomatik eklenir. Şablonlar sunucuda saklanır ve sonraki ziyaretlerde de kullanılabilir.</p><p id="templateStatus" class="hint"></p></section>
 <section class="panel"><div class="section-head"><div><h2>3. Kişi listesi</h2><p>Her kişi için sohbeti ayrı açıp gönderimi WhatsApp içinde sen onaylarsın.</p></div><input id="filter" placeholder="İsim veya telefon ara"></div><div class="table-wrap"><table><thead><tr><th>Ad</th><th>Telefon</th><th>İzin</th><th>Durum</th><th>İşlem</th></tr></thead><tbody id="rows"><tr><td colspan="5" class="empty">Henüz kişi eklenmedi.</td></tr></tbody></table></div></section>
-<footer>Bu panel otomatik mesaj göndermez. WhatsApp sohbetini açar; mesajı göndermek için WhatsApp'ta son onayı sen verirsin. İletişim izni olmayan kişilere mesaj gönderme. İçe aktarılan kişiler bu ilk sürümde yalnızca açık tarayıcı oturumunda tutulur.</footer></main><script src="/app.js?v=54b3141"></script></body></html>
+<footer>Bu panel otomatik mesaj göndermez. WhatsApp sohbetini açar; mesajı göndermek için WhatsApp'ta son onayı sen verirsin. İletişim izni olmayan kişilere mesaj gönderme. İçe aktarılan kişiler bu ilk sürümde yalnızca açık tarayıcı oturumunda tutulur.</footer></main><script src="/app.js?v=template1"></script></body></html>
