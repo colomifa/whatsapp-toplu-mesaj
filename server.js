@@ -12,11 +12,67 @@ const upload = multer({
 });
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
-app.use(express.json({ limit: "100kb" }));
+app.use(express.json({ limit: "10mb" }));
 app.use(express.static(path.join(__dirname, "public")));
 app.get("/health", (_req, res) => res.json({ ok: true }));
 
 const TEMPLATE_FILE = process.env.MESSAGE_TEMPLATES_FILE || "/data/message-templates.json";
+const CONTACTS_FILE = process.env.CONTACTS_FILE || "/data/contacts.json";
+
+async function readContactState() {
+  try {
+    const parsed = JSON.parse(await fs.readFile(CONTACTS_FILE, "utf8"));
+    return {
+      contacts: Array.isArray(parsed.contacts) ? parsed.contacts : [],
+      sent: Array.isArray(parsed.sent) ? parsed.sent : []
+    };
+  } catch (error) {
+    if (error.code === "ENOENT") return { contacts: [], sent: [] };
+    throw error;
+  }
+}
+
+async function writeContactState(state) {
+  await fs.mkdir(path.dirname(CONTACTS_FILE), { recursive: true });
+  const temporaryFile = CONTACTS_FILE + ".tmp";
+  await fs.writeFile(temporaryFile, JSON.stringify(state, null, 2), "utf8");
+  await fs.rename(temporaryFile, CONTACTS_FILE);
+}
+
+app.get("/api/contacts", async (_req, res) => {
+  try {
+    res.json(await readContactState());
+  } catch (error) {
+    console.error("Contact list read error:", error);
+    res.status(500).json({ error: "Kişi listesi okunamadı." });
+  }
+});
+
+app.put("/api/contacts", async (req, res) => {
+  try {
+    const contacts = Array.isArray(req.body?.contacts) ? req.body.contacts : [];
+    const sent = Array.isArray(req.body?.sent) ? req.body.sent : [];
+    if (contacts.length > 50000) {
+      return res.status(413).json({ error: "Tek listede en fazla 50.000 kişi saklanabilir." });
+    }
+    const safeContacts = contacts
+      .filter((item) => item && typeof item.id === "string" && typeof item.phone === "string")
+      .map((item) => ({
+        id: item.id,
+        name: String(item.name || "").slice(0, 200),
+        phone: item.phone.slice(0, 30),
+        valid: Boolean(item.valid),
+        consent: Boolean(item.consent)
+      }));
+    const safeSent = sent.filter((id) => typeof id === "string");
+    const state = { contacts: safeContacts, sent: safeSent, updatedAt: new Date().toISOString() };
+    await writeContactState(state);
+    res.json({ ok: true, count: safeContacts.length });
+  } catch (error) {
+    console.error("Contact list save error:", error);
+    res.status(500).json({ error: "Kişi listesi kaydedilemedi." });
+  }
+});
 
 async function readTemplates() {
   try {
