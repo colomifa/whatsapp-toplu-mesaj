@@ -4,158 +4,79 @@ import path from "node:path";
 import fs from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import * as XLSX from "xlsx";
-import * as Baileys from "@whiskeysockets/baileys";
-import QRCode from "qrcode";
-
-const makeWASocket = Baileys.default?.default ?? Baileys.default ?? Baileys.makeWASocket;
-const { DisconnectReason, useMultiFileAuthState, Browsers, fetchLatestWaWebVersion } = Baileys;
-
-if (typeof makeWASocket !== "function") {
-  throw new TypeError("Baileys makeWASocket export could not be resolved.");
-}
-
 const app = express();
 const upload = multer({
   dest: "/tmp/wa-uploads",
   limits: { fileSize: 8 * 1024 * 1024 }
 });
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const AUTH_DIR = process.env.WHATSAPP_AUTH_DIR || "/data/whatsapp-auth";
 
+app.use(express.json({ limit: "100kb" }));
 app.use(express.static(path.join(__dirname, "public")));
 app.get("/health", (_req, res) => res.json({ ok: true }));
 
-function requirePanelPassword(req, res, next) {
-  const expected = process.env.PANEL_PASSWORD;
-  if (!expected) {
-    return res.status(423).json({
-      error: "WhatsApp bağlantısını açmadan önce Railway'de PANEL_PASSWORD ayarlanmalı."
-    });
-  }
-  const authHeader = (req.get("authorization") || "").trim();
-  const supplied = authHeader.toLowerCase().startsWith("bearer ")
-    ? authHeader.slice(7).trim()
-    : authHeader;
-  if (!supplied || supplied !== expected) {
-    return res.status(401).json({ error: "Panel parolası hatalı." });
-  }
-  next();
-}
+const TEMPLATE_FILE = process.env.MESSAGE_TEMPLATES_FILE || "/data/message-templates.json";
 
-let waSocket = null;
-let waQr = null;
-let waStatus = "disconnected";
-let waError = null;
-let waStarting = false;
-
-async function startWhatsApp() {
-  if (waStarting || waSocket) return;
-  waStarting = true;
-  waStatus = "connecting";
-  waError = null;
+async function readTemplates() {
   try {
-    await fs.mkdir(AUTH_DIR, { recursive: true });
-    const { state, saveCreds } = await useMultiFileAuthState(AUTH_DIR);
-    const versionResult = await fetchLatestWaWebVersion({
-      signal: AbortSignal.timeout(10000)
-    });
-    if (!versionResult.isLatest) {
-      const reason = versionResult.error?.message || "WhatsApp Web sürümü alınamadı.";
-      throw new Error(`WhatsApp Web sürümü doğrulanamadı: ${reason}`);
-    }
-    console.log("Using live WhatsApp Web version:", versionResult.version.join("."));
-    const socket = makeWASocket({
-      version: versionResult.version,
-      auth: state,
-      browser: Browsers.macOS("Chrome"),
-      markOnlineOnConnect: false,
-      syncFullHistory: false
-    });
-    waSocket = socket;
-    socket.ev.on("creds.update", saveCreds);
-    socket.ev.on("connection.update", async (update) => {
-      const { connection, lastDisconnect, qr } = update;
-      if (qr) {
-        try {
-          waQr = await QRCode.toDataURL(qr, { width: 280, margin: 2 });
-          waStatus = "qr";
-        } catch (error) {
-          waError = "QR kodu oluşturulamadı.";
-          console.error("WhatsApp QR error:", error);
-        }
-      }
-      if (connection === "open") {
-        waQr = null;
-        waStatus = "connected";
-        waError = null;
-        console.log("WhatsApp Web connected");
-      }
-      if (connection === "close") {
-        const disconnectError = lastDisconnect?.error;
-        const code = disconnectError?.output?.statusCode ?? disconnectError?.statusCode ?? "bilinmiyor";
-        const reason = disconnectError?.message || "WhatsApp bağlantıyı kapattı; ayrıntı alınamadı.";
-        waSocket = null;
-        waQr = null;
-        waStatus = code === DisconnectReason.loggedOut ? "logged_out" : "disconnected";
-        waError = `WhatsApp bağlantısı kapandı. Kod: ${code}. Ayrıntı: ${reason}`;
-        console.error("WhatsApp connection closed:", {
-          code,
-          reason,
-          stack: disconnectError?.stack
-        });
-        if (code !== DisconnectReason.loggedOut) {
-          setTimeout(() => startWhatsApp().catch((error) => {
-            waStatus = "error";
-            waError = `WhatsApp yeniden başlatılamadı: ${error?.message || String(error)}`;
-            console.error("WhatsApp reconnect error:", error?.stack || error);
-          }), 5000);
-        }
-      }
-    });
+    const parsed = JSON.parse(await fs.readFile(TEMPLATE_FILE, "utf8"));
+    return Array.isArray(parsed) ? parsed : [];
   } catch (error) {
-    waSocket = null;
-    waStatus = "error";
-    waError = `WhatsApp başlatma hatası: ${error?.message || String(error)}`;
-    console.error("WhatsApp start error:", error?.stack || error);
-  } finally {
-    waStarting = false;
+    if (error.code === "ENOENT") return [];
+    throw error;
   }
 }
 
-// Respond immediately; socket initialization and QR generation continue in the background.
-app.post("/api/whatsapp/connect", requirePanelPassword, (_req, res) => {
-  if (!waStarting && !waSocket) {
-    startWhatsApp().catch((error) => {
-      waStatus = "error";
-      waError = `WhatsApp başlatma hatası: ${error?.message || String(error)}`;
-      console.error("WhatsApp start error:", error?.stack || error);
-    });
-  }
-  return res.json({ status: waStatus });
-});
-
-app.get("/api/whatsapp/status", requirePanelPassword, (_req, res) => {
-  res.json({ status: waStatus, qr: waQr, error: waError });
-});
-
-app.post("/api/whatsapp/logout", requirePanelPassword, async (_req, res) => {
+app.get("/api/templates", async (_req, res) => {
   try {
-    if (waSocket) {
-      await waSocket.logout();
-      waSocket = null;
-    }
+    res.json({ templates: await readTemplates() });
   } catch (error) {
-    console.error("WhatsApp logout error:", error);
+    console.error("Template read error:", error);
+    res.status(500).json({ error: "Şablonlar okunamadı." });
   }
-  waQr = null;
-  waStatus = "disconnected";
-  await fs.rm(AUTH_DIR, { recursive: true, force: true }).catch(() => {});
-  res.json({ status: waStatus });
 });
 
-fs.access(path.join(AUTH_DIR, "creds.json"))
-  .then(() => startWhatsApp())
-  .catch(() => {});
+app.post("/api/templates", async (req, res) => {
+  try {
+    const name = String(req.body?.name || "").trim();
+    const content = String(req.body?.content || "").trim();
+    const id = String(req.body?.id || "").trim();
+    if (!name || !content) {
+      return res.status(400).json({ error: "Şablon adı ve mesaj metni zorunludur." });
+    }
+    const templates = await readTemplates();
+    const existingIndex = id ? templates.findIndex((item) => item.id === id) : -1;
+    const template = {
+      id: existingIndex >= 0 ? id : crypto.randomUUID(),
+      name: name.slice(0, 80),
+      content: content.slice(0, 10000),
+      updatedAt: new Date().toISOString()
+    };
+    if (existingIndex >= 0) templates[existingIndex] = template;
+    else templates.push(template);
+    await fs.mkdir(path.dirname(TEMPLATE_FILE), { recursive: true });
+    await fs.writeFile(TEMPLATE_FILE, JSON.stringify(templates, null, 2), "utf8");
+    res.json({ template, templates });
+  } catch (error) {
+    console.error("Template save error:", error);
+    res.status(500).json({ error: "Şablon kaydedilemedi." });
+  }
+});
+
+app.delete("/api/templates/:id", async (req, res) => {
+  try {
+    const templates = await readTemplates();
+    const remaining = templates.filter((item) => item.id !== req.params.id);
+    if (remaining.length === templates.length) {
+      return res.status(404).json({ error: "Şablon bulunamadı." });
+    }
+    await fs.writeFile(TEMPLATE_FILE, JSON.stringify(remaining, null, 2), "utf8");
+    res.json({ templates: remaining });
+  } catch (error) {
+    console.error("Template delete error:", error);
+    res.status(500).json({ error: "Şablon silinemedi." });
+  }
+});
 
 const normalizeKey = (value) =>
   String(value ?? "")
