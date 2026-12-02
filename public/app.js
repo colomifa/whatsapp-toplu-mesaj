@@ -88,7 +88,7 @@ function paint() {
   $("#pending").textContent = contacts.filter((c) => c.consent && c.valid && !sent.has(c.id)).length;
 }
 
-$("#rows").addEventListener("click", (event) => {
+$("#rows").addEventListener("click", async (event) => {
   const button = event.target.closest("button[data-action]");
   if (!button) return;
   const contact = contacts.find((item) => item.id === button.dataset.id);
