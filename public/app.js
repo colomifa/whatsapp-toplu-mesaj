@@ -99,13 +99,13 @@ $("#filter").addEventListener("input", paint);
 
 function renderMessage(content, name) {
   const safeName = String(name || "Merhaba").trim();
-  return String(content || "").replace(/\\{\\{\\s*isim\\s*\\}\\}/gi, safeName);
+  return String(content || "").replace(/\{\{\s*isim\s*\}\}/gi, safeName);
 }
 
 function normalizeTemplateContent(content) {
   const body = String(content || "").trim()
-    .replace(/^\\{\\{\\s*isim\\s*\\}\\}\\s*[,;:—-]?\\s*/i, "")
-    .replace(/\\{\\{\\s*isim\\s*\\}\\}/gi, "")
+    .replace(/^\{\{\s*isim\s*\}\}\s*[,;:—-]?\s*/i, "")
+    .replace(/\{\{\s*isim\s*\}\}/gi, "")
     .trim();
   return body ? "{{isim}}, " + body : "{{isim}},";
 }
