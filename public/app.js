@@ -97,9 +97,30 @@ $("#import").addEventListener("click", async () => {
 
 $("#filter").addEventListener("input", paint);
 
+const femaleNames = new Set(`
+ayse fatma emine hatice zeynep elif merve esra busra büşra seda selin selma sibel serap sevgi sevil sevda ebru ece eylül yağmur yagmur deniz derya dilek gül gul gülşah gulsah özlem ozlem pınar pinar tuğba tugba tuba melis melike melek nur nisa nisanur sümeyye sumeyye rabia rümeysa rumeysa kübra kubra hilal hande hazal aslı asli aslıhan aslihan ceren cansu cansel damla dilara eylül feride feyza gamze gizem gönül gonul hümeyra humeyra ilayda irem jale leyla lale mine naz nazlı nazli neşe nese nuray nurcan öykü oyku pelin rüya ruya şule sule şirin sirin tuğçe tugce yasemin
+`.trim().split(/\\s+/));
+
+const maleNames = new Set(`
+ahmet mehmet mustafa ali veli hasan hüseyin huseyin ibrahim ismail osman murat burak can cem cenk berk berke kaan kağan kagan emre eren onur umut serkan hakan hakan hakan tolga oğuz oguz oğuzhan oguzhan yusuf yunus furkan kerem mert alp arda barış baris batuhan berkay deniz doğan dogan erdem erhan fatih fehmi fikret hakan ilker koray levent mahmut metin orhan ömer omer rıza riza salih samet selçuk selcuk sinan tuna uğur ugur volkan yavuz zafer
+`.trim().split(/\\s+/));
+
+function normalizeTurkishName(value) {
+  return String(value || "").trim().toLocaleLowerCase("tr")
+    .replace(/ı/g, "i").normalize("NFD").replace(/[\\u0300-\\u036f]/g, "");
+}
+
+function addressedName(fullName) {
+  const firstName = String(fullName || "").trim().split(/\\s+/)[0] || "";
+  const normalized = normalizeTurkishName(firstName);
+  if (femaleNames.has(normalized)) return firstName + " Hanım";
+  if (maleNames.has(normalized)) return firstName + " Bey";
+  return firstName || "Merhaba";
+}
+
 function renderMessage(content, name) {
-  const safeName = String(name || "Merhaba").trim();
-  return String(content || "").replace(/\{\{\s*isim\s*\}\}\s*[,;:—-]?\s*/gi, safeName + " ");
+  const greeting = addressedName(name);
+  return String(content || "").replace(/\\{\\{\\s*isim\\s*\\}\\}\\s*[,;:—-]?\\s*/gi, greeting + " ");
 }
 
 function normalizeTemplateContent(content) {
