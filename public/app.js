@@ -1,6 +1,7 @@
 const contacts = [];
 const sent = new Set();
 let templates = [];
+const TEMPLATE_CACHE_KEY = "wa-panel-templates-v1";
 const $ = (selector) => document.querySelector(selector);
 
 const norm = (value) => {
@@ -53,8 +54,6 @@ $("#rows").addEventListener("click", (event) => {
     if (!contact.valid || !contact.consent) return;
     if (!message.trim()) return alert("Önce mesaj yaz.");
     window.open("https://wa.me/" + contact.phone + "?text=" + encodeURIComponent(message), "_blank", "noopener");
-  }
-  if (button.dataset.action === "sent" && confirm("Bu kişiye WhatsApp içinde mesajı gönderdiğini onaylıyor musun?")) {
     sent.add(contact.id);
     paint();
   }
@@ -96,6 +95,21 @@ $("#import").addEventListener("click", async () => {
 });
 
 $("#filter").addEventListener("input", paint);
+
+$("#clearFile").addEventListener("click", () => {
+  $("#file").value = "";
+  $("#importStatus").textContent = "Dosya seçimi temizlendi.";
+});
+
+$("#clearContacts").addEventListener("click", () => {
+  if (!contacts.length) return alert("Silinecek kişi listesi yok.");
+  if (!confirm(contacts.length + " kişiyi ve gönderim durumlarını listeden silmek istiyor musun?")) return;
+  contacts.splice(0, contacts.length);
+  sent.clear();
+  $("#filter").value = "";
+  paint();
+  $("#importStatus").textContent = "Kişi listesi temizlendi.";
+});
 
 const femaleNames = new Set(`
 ayse fatma emine hatice zeynep elif merve esra busra büşra seda selin selma sibel serap sevgi sevil sevda ebru ece eylül yağmur yagmur derya dilek gül gul gülşah gulsah özlem ozlem pınar pinar tuğba tugba tuba melis melike melek nur nisa nisanur sümeyye sumeyye rabia rümeysa rumeysa kübra kubra hilal hande hazal aslı asli aslıhan aslihan ceren cansu cansel damla dilara feride feyza gamze gizem gönül gonul hümeyra humeyra ilayda irem jale leyla lale mine naz nazlı nazli neşe nese nuray nurcan öykü oyku pelin rüya ruya şule sule şirin sirin tuğçe tugce yasemin
@@ -143,15 +157,30 @@ function paintTemplates(selectedId = $("#templateSelect").value) {
   $("#deleteTemplate").disabled = !$("#templateSelect").value;
 }
 
+function cacheTemplates() {
+  try { localStorage.setItem(TEMPLATE_CACHE_KEY, JSON.stringify(templates)); } catch {}
+}
+
 async function loadTemplates() {
+  let cached = [];
+  try { cached = JSON.parse(localStorage.getItem(TEMPLATE_CACHE_KEY) || "[]"); } catch {}
   try {
     const response = await fetch("/api/templates");
     const data = await response.json();
     if (!response.ok) throw new Error(data.error || "Şablonlar yüklenemedi.");
-    templates = Array.isArray(data.templates) ? data.templates : [];
+    const serverTemplates = Array.isArray(data.templates) ? data.templates : [];
+    templates = serverTemplates.length ? serverTemplates : (Array.isArray(cached) ? cached : []);
+    cacheTemplates();
     paintTemplates();
+    if (!serverTemplates.length && templates.length) {
+      for (const item of templates) {
+        await fetch("/api/templates", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(item) });
+      }
+    }
   } catch (error) {
-    setTemplateStatus(error.message, true);
+    templates = Array.isArray(cached) ? cached : [];
+    paintTemplates();
+    setTemplateStatus(templates.length ? "Sunucuya ulaşılamadı; tarayıcı yedeği yüklendi." : error.message, !templates.length);
   }
 }
 
@@ -180,6 +209,7 @@ $("#saveTemplate").addEventListener("click", async () => {
     const data = await response.json();
     if (!response.ok) throw new Error(data.error || "Şablon kaydedilemedi.");
     templates = data.templates || templates;
+    cacheTemplates();
     $("#message").value = data.template.content;
     paintTemplates(data.template.id);
     setTemplateStatus("Şablon kaydedildi.");
@@ -198,6 +228,7 @@ $("#deleteTemplate").addEventListener("click", async () => {
     const data = await response.json();
     if (!response.ok) throw new Error(data.error || "Şablon silinemedi.");
     templates = data.templates || [];
+    cacheTemplates();
     paintTemplates("");
     $("#templateName").value = "";
     $("#message").value = "";
