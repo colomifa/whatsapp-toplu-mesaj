@@ -33,7 +33,10 @@ function requirePanelPassword(req, res, next) {
       error: "WhatsApp bağlantısını açmadan önce Railway'de PANEL_PASSWORD ayarlanmalı."
     });
   }
-  const supplied = (req.get("authorization") || "").replace(/^Bearer\\s+/i, "");
+  const authHeader = (req.get("authorization") || "").trim();
+  const supplied = authHeader.toLowerCase().startsWith("bearer ")
+    ? authHeader.slice(7).trim()
+    : authHeader;
   if (!supplied || supplied !== expected) {
     return res.status(401).json({ error: "Panel parolası hatalı." });
   }
