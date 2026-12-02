@@ -8,7 +8,7 @@ import * as Baileys from "@whiskeysockets/baileys";
 import QRCode from "qrcode";
 
 const makeWASocket = Baileys.default?.default ?? Baileys.default ?? Baileys.makeWASocket;
-const { DisconnectReason, useMultiFileAuthState, Browsers } = Baileys;
+const { DisconnectReason, useMultiFileAuthState, Browsers, fetchLatestWaWebVersion } = Baileys;
 
 if (typeof makeWASocket !== "function") {
   throw new TypeError("Baileys makeWASocket export could not be resolved.");
@@ -56,9 +56,18 @@ async function startWhatsApp() {
   try {
     await fs.mkdir(AUTH_DIR, { recursive: true });
     const { state, saveCreds } = await useMultiFileAuthState(AUTH_DIR);
+    const versionResult = await fetchLatestWaWebVersion({
+      signal: AbortSignal.timeout(10000)
+    });
+    if (!versionResult.isLatest) {
+      const reason = versionResult.error?.message || "WhatsApp Web sürümü alınamadı.";
+      throw new Error(`WhatsApp Web sürümü doğrulanamadı: ${reason}`);
+    }
+    console.log("Using live WhatsApp Web version:", versionResult.version.join("."));
     const socket = makeWASocket({
+      version: versionResult.version,
       auth: state,
-      browser: Browsers.macOS("WhatsApp Panel"),
+      browser: Browsers.macOS("Chrome"),
       markOnlineOnConnect: false,
       syncFullHistory: false
     });
