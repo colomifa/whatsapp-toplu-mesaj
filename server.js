@@ -4,8 +4,15 @@ import path from "node:path";
 import fs from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import * as XLSX from "xlsx";
-import makeWASocket, { DisconnectReason, useMultiFileAuthState, Browsers } from "@whiskeysockets/baileys";
+import * as Baileys from "@whiskeysockets/baileys";
 import QRCode from "qrcode";
+
+const makeWASocket = Baileys.default?.default ?? Baileys.default ?? Baileys.makeWASocket;
+const { DisconnectReason, useMultiFileAuthState, Browsers } = Baileys;
+
+if (typeof makeWASocket !== "function") {
+  throw new TypeError("Baileys makeWASocket export could not be resolved.");
+}
 
 const app = express();
 const upload = multer({
@@ -26,7 +33,7 @@ function requirePanelPassword(req, res, next) {
       error: "WhatsApp bağlantısını açmadan önce Railway'de PANEL_PASSWORD ayarlanmalı."
     });
   }
-  const supplied = (req.get("authorization") || "").replace(/^Bearer\s+/i, "");
+  const supplied = (req.get("authorization") || "").replace(/^Bearer\\s+/i, "");
   if (!supplied || supplied !== expected) {
     return res.status(401).json({ error: "Panel parolası hatalı." });
   }
@@ -127,7 +134,7 @@ const normalizeKey = (value) =>
     .toLocaleLowerCase("tr")
     .replace(/ı/g, "i")
     .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[\\u0300-\\u036f]/g, "")
     .replace(/[^a-z0-9]/g, "");
 
 const aliases = {
