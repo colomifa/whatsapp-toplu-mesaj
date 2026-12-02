@@ -4,6 +4,8 @@ import path from "node:path";
 import fs from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import * as XLSX from "xlsx";
+import makeWASocket, { DisconnectReason, useMultiFileAuthState, Browsers } from "@whiskeysockets/baileys";
+import QRCode from "qrcode";
 
 const app = express();
 const upload = multer({
@@ -11,9 +13,113 @@ const upload = multer({
   limits: { fileSize: 8 * 1024 * 1024 }
 });
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const AUTH_DIR = process.env.WHATSAPP_AUTH_DIR || "/data/whatsapp-auth";
 
 app.use(express.static(path.join(__dirname, "public")));
 app.get("/health", (_req, res) => res.json({ ok: true }));
+
+// WhatsApp pairing controls stay locked until PANEL_PASSWORD is configured in Railway.
+function requirePanelPassword(req, res, next) {
+  const expected = process.env.PANEL_PASSWORD;
+  if (!expected) {
+    return res.status(423).json({
+      error: "WhatsApp bağlantısını açmadan önce Railway'de PANEL_PASSWORD ayarlanmalı."
+    });
+  }
+  const supplied = (req.get("authorization") || "").replace(/^Bearer\\s+/i, "");
+  if (!supplied || supplied !== expected) {
+    return res.status(401).json({ error: "Panel parolası hatalı." });
+  }
+  next();
+}
+
+let waSocket = null;
+let waQr = null;
+let waStatus = "disconnected";
+let waError = null;
+let waStarting = false;
+
+async function startWhatsApp() {
+  if (waStarting || waSocket) return;
+  waStarting = true;
+  waStatus = "connecting";
+  waError = null;
+  try {
+    await fs.mkdir(AUTH_DIR, { recursive: true });
+    const { state, saveCreds } = await useMultiFileAuthState(AUTH_DIR);
+    const socket = makeWASocket({
+      auth: state,
+      browser: Browsers.macOS("WhatsApp Panel"),
+      markOnlineOnConnect: false,
+      syncFullHistory: false
+    });
+    waSocket = socket;
+    socket.ev.on("creds.update", saveCreds);
+    socket.ev.on("connection.update", async (update) => {
+      const { connection, lastDisconnect, qr } = update;
+      if (qr) {
+        try {
+          waQr = await QRCode.toDataURL(qr, { width: 280, margin: 2 });
+          waStatus = "qr";
+        } catch (error) {
+          waError = "QR kodu oluşturulamadı.";
+          console.error("WhatsApp QR error:", error);
+        }
+      }
+      if (connection === "open") {
+        waQr = null;
+        waStatus = "connected";
+        waError = null;
+        console.log("WhatsApp Web connected");
+      }
+      if (connection === "close") {
+        const code = lastDisconnect?.error?.output?.statusCode;
+        waSocket = null;
+        waQr = null;
+        waStatus = code === DisconnectReason.loggedOut ? "logged_out" : "disconnected";
+        if (code !== DisconnectReason.loggedOut) {
+          setTimeout(() => startWhatsApp().catch((error) => console.error("WhatsApp reconnect error:", error)), 5000);
+        }
+      }
+    });
+  } catch (error) {
+    waSocket = null;
+    waStatus = "error";
+    waError = "WhatsApp bağlantısı başlatılamadı.";
+    console.error("WhatsApp start error:", error?.stack || error);
+  } finally {
+    waStarting = false;
+  }
+}
+
+app.post("/api/whatsapp/connect", requirePanelPassword, async (_req, res) => {
+  await startWhatsApp();
+  return res.json({ status: waStatus });
+});
+
+app.get("/api/whatsapp/status", requirePanelPassword, (_req, res) => {
+  res.json({ status: waStatus, qr: waQr, error: waError });
+});
+
+app.post("/api/whatsapp/logout", requirePanelPassword, async (_req, res) => {
+  try {
+    if (waSocket) {
+      await waSocket.logout();
+      waSocket = null;
+    }
+  } catch (error) {
+    console.error("WhatsApp logout error:", error);
+  }
+  waQr = null;
+  waStatus = "disconnected";
+  await fs.rm(AUTH_DIR, { recursive: true, force: true }).catch(() => {});
+  res.json({ status: waStatus });
+});
+
+// Restore an existing linked session after a Railway restart.
+fs.access(path.join(AUTH_DIR, "creds.json"))
+  .then(() => startWhatsApp())
+  .catch(() => {});
 
 const normalizeKey = (value) =>
   String(value ?? "")
@@ -21,13 +127,13 @@ const normalizeKey = (value) =>
     .toLocaleLowerCase("tr")
     .replace(/ı/g, "i")
     .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[\\u0300-\\u036f]/g, "")
     .replace(/[^a-z0-9]/g, "");
 
 const aliases = {
   name: ["ad", "isim", "name", "adisoyadi", "adsoyad", "isimsoyisim", "fullname"],
   phone: ["telefon", "phone", "tel", "numara", "telefonnumarasi", "telefonno", "gsm", "ceptel", "ceptelefonu", "whatsapp"],
-  consent: ["izin", "onay", "consent", "izinli", "onaydurumu", "kvkkonayi", "ilet iz izni", "ilet iz izni".replace(/ /g, "")]
+  consent: ["izin", "onay", "consent", "izinli", "onaydurumu", "kvkkonayi", "ilet iz izni".replace(/ /g, "")]
 };
 
 app.post("/api/import", upload.single("file"), async (req, res) => {
@@ -36,7 +142,6 @@ app.post("/api/import", upload.single("file"), async (req, res) => {
   }
 
   try {
-    // Read the uploaded file as a buffer instead of relying on readFile's path handling.
     const fileBuffer = await fs.readFile(req.file.path);
     const workbook = XLSX.read(fileBuffer, {
       type: "buffer",
@@ -110,7 +215,6 @@ app.post("/api/import", upload.single("file"), async (req, res) => {
   }
 });
 
-// Handle upload errors (including the 8 MB file-size limit) with a clear response.
 app.use((error, _req, res, _next) => {
   console.error("Upload error:", error?.stack || error);
   if (error instanceof multer.MulterError && error.code === "LIMIT_FILE_SIZE") {
