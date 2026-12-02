@@ -187,52 +187,42 @@ app.post("/api/import", upload.single("file"), async (req, res) => {
 
     const nonEmptySheet = workbook.SheetNames
       .map((name) => ({ name, sheet: workbook.Sheets[name] }))
-      .find(({ sheet }) => sheet && XLSX.utils.sheet_to_json(sheet, { header: 1, defval: "" }).some((row) => row.some((cell) => String(cell).trim() !== "")));
+      .find(({ sheet }) => sheet && XLSX.utils.sheet_to_json(sheet, {
+        header: 1,
+        defval: ""
+      }).some((row) => row.some((cell) => String(cell).trim() !== "")));
 
     if (!nonEmptySheet) {
       return res.status(400).json({ error: "Excel dosyasında okunabilir bir sayfa veya veri bulunamadı." });
     }
 
-    const rows = XLSX.utils.sheet_to_json(nonEmptySheet.sheet, {
+    // Fixed column mapping: A = name, B = phone, C = consent.
+    // Column headers are ignored. If the first row does not look like a phone record,
+    // treat it as a header row and skip it.
+    const allRows = XLSX.utils.sheet_to_json(nonEmptySheet.sheet, {
+      header: 1,
       defval: "",
       raw: false
     });
 
-    if (!rows.length) {
-      return res.status(400).json({ error: "Excel sayfasında başlık satırının altında kişi kaydı bulunamadı." });
-    }
+    const firstRowPhoneDigits = String(allRows[0]?.[1] ?? "").replace(/\\D/g, "");
+    const firstRowIsData = firstRowPhoneDigits.length >= 7;
+    const dataRows = allRows.slice(firstRowIsData ? 0 : 1);
 
-    const headers = Object.keys(rows[0]);
-    const findHeader = (kind) =>
-      headers.find((header) => aliases[kind].includes(normalizeKey(header)));
-
-    const nameHeader = findHeader("name");
-    const phoneHeader = findHeader("phone");
-    const consentHeader = findHeader("consent");
-
-    if (!phoneHeader) {
-      return res.status(400).json({
-        error: "Telefon sütunu bulunamadı. Sütun adı Telefon, Telefon No, Cep Telefonu veya GSM olabilir."
-      });
-    }
-
-    if (!consentHeader) {
-      return res.status(400).json({
-        error: "İzin sütunu bulunamadı. İzin veya Onay sütunu ekleyip izinli kişileri 'evet' olarak işaretle."
-      });
-    }
-
-    const contacts = rows
-      .map((row) => ({
-        name: String(nameHeader ? row[nameHeader] : "").trim(),
-        phone: String(row[phoneHeader] ?? "").trim(),
-        consent: /^(1|evet|yes|true|onayli)$/i.test(String(row[consentHeader] ?? "").trim())
-      }))
+    const contacts = dataRows
+      .map((row) => {
+        const consentValue = String(row[2] ?? "").trim().toLocaleLowerCase("tr");
+        return {
+          name: String(row[0] ?? "").trim(),
+          phone: String(row[1] ?? "").trim(),
+          consent: /^(1|evet|yes|true|onayli|izinli|var)$/i.test(consentValue)
+        };
+      })
       .filter((contact) => contact.phone);
 
     if (!contacts.length) {
       return res.status(400).json({
-        error: "Telefon sütunu bulundu ancak içinde telefon numarası olan kayıt yok."
+        error: "B sütununda telefon numarası bulunamadı. A: İsim Soyisim, B: Telefon, C: İzin olacak şekilde kontrol et."
       });
     }
 
