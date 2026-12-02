@@ -99,7 +99,7 @@ $("#filter").addEventListener("input", paint);
 
 function renderMessage(content, name) {
   const safeName = String(name || "Merhaba").trim();
-  return String(content || "").replace(/\{\{\s*isim\s*\}\}/gi, safeName);
+  return String(content || "").replace(/\{\{\s*isim\s*\}\}\s*[,;:—-]?\s*/gi, safeName + " ");
 }
 
 function normalizeTemplateContent(content) {
@@ -107,7 +107,7 @@ function normalizeTemplateContent(content) {
     .replace(/^\{\{\s*isim\s*\}\}\s*[,;:—-]?\s*/i, "")
     .replace(/\{\{\s*isim\s*\}\}/gi, "")
     .trim();
-  return body ? "{{isim}}, " + body : "{{isim}},";
+  return body ? "{{isim}} " + body : "{{isim}}";
 }
 
 function setTemplateStatus(message, isError = false) {
@@ -137,7 +137,7 @@ async function loadTemplates() {
 $("#templateSelect").addEventListener("change", () => {
   const template = templates.find((item) => item.id === $("#templateSelect").value);
   $("#templateName").value = template?.name || "";
-  $("#message").value = template?.content || "";
+  $("#message").value = template ? normalizeTemplateContent(template.content) : "";
   $("#deleteTemplate").disabled = !template;
   setTemplateStatus(template ? "Şablon yüklendi. Kişi adı sohbet açılırken otomatik yerleştirilecek." : "");
   $("#previewText").textContent = "";
