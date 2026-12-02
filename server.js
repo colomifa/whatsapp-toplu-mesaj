@@ -25,7 +25,6 @@ const AUTH_DIR = process.env.WHATSAPP_AUTH_DIR || "/data/whatsapp-auth";
 app.use(express.static(path.join(__dirname, "public")));
 app.get("/health", (_req, res) => res.json({ ok: true }));
 
-// WhatsApp pairing controls stay locked until PANEL_PASSWORD is configured in Railway.
 function requirePanelPassword(req, res, next) {
   const expected = process.env.PANEL_PASSWORD;
   if (!expected) {
@@ -102,8 +101,15 @@ async function startWhatsApp() {
   }
 }
 
-app.post("/api/whatsapp/connect", requirePanelPassword, async (_req, res) => {
-  await startWhatsApp();
+// Respond immediately; socket initialization and QR generation continue in the background.
+app.post("/api/whatsapp/connect", requirePanelPassword, (_req, res) => {
+  if (!waStarting && !waSocket) {
+    startWhatsApp().catch((error) => {
+      waStatus = "error";
+      waError = `WhatsApp başlatma hatası: ${error?.message || String(error)}`;
+      console.error("WhatsApp start error:", error?.stack || error);
+    });
+  }
   return res.json({ status: waStatus });
 });
 
@@ -126,7 +132,6 @@ app.post("/api/whatsapp/logout", requirePanelPassword, async (_req, res) => {
   res.json({ status: waStatus });
 });
 
-// Restore an existing linked session after a Railway restart.
 fs.access(path.join(AUTH_DIR, "creds.json"))
   .then(() => startWhatsApp())
   .catch(() => {});
