@@ -85,7 +85,7 @@ async function startWhatsApp() {
   } catch (error) {
     waSocket = null;
     waStatus = "error";
-    waError = "WhatsApp bağlantısı başlatılamadı.";
+    waError = `WhatsApp başlatma hatası: ${error?.message || String(error)}`;
     console.error("WhatsApp start error:", error?.stack || error);
   } finally {
     waStarting = false;
