@@ -1,5 +1,6 @@
 const contacts = [];
 const sent = new Set();
+let templates = [];
 const $ = (selector) => document.querySelector(selector);
 
 const norm = (value) => {
@@ -48,9 +49,9 @@ $("#rows").addEventListener("click", (event) => {
   const contact = contacts.find((item) => item.id === button.dataset.id);
   if (!contact) return;
   if (button.dataset.action === "open") {
-    const message = $("#message").value.trim();
+    const message = renderMessage($("#message").value, contact.name);
     if (!contact.valid || !contact.consent) return;
-    if (!message) return alert("Önce mesaj yaz.");
+    if (!message.trim()) return alert("Önce mesaj yaz.");
     window.open("https://wa.me/" + contact.phone + "?text=" + encodeURIComponent(message), "_blank", "noopener");
   }
   if (button.dataset.action === "sent" && confirm("Bu kişiye WhatsApp içinde mesajı gönderdiğini onaylıyor musun?")) {
@@ -95,136 +96,100 @@ $("#import").addEventListener("click", async () => {
 });
 
 $("#filter").addEventListener("input", paint);
-$("#preview").addEventListener("click", () => {
-  $("#previewText").textContent = $("#message").value.trim() || "Henüz mesaj yazılmadı.";
+
+function renderMessage(content, name) {
+  const safeName = String(name || "Merhaba").trim();
+  return String(content || "").replace(/\\{\\{\\s*isim\\s*\\}\\}/gi, safeName);
+}
+
+function normalizeTemplateContent(content) {
+  const body = String(content || "").trim()
+    .replace(/^\\{\\{\\s*isim\\s*\\}\\}\\s*[,;:—-]?\\s*/i, "")
+    .replace(/\\{\\{\\s*isim\\s*\\}\\}/gi, "")
+    .trim();
+  return body ? "{{isim}}, " + body : "{{isim}},";
+}
+
+function setTemplateStatus(message, isError = false) {
+  $("#templateStatus").textContent = message;
+  $("#templateStatus").style.color = isError ? "#a33" : "";
+}
+
+function paintTemplates(selectedId = $("#templateSelect").value) {
+  $("#templateSelect").innerHTML = '<option value="">Yeni mesaj şablonu</option>' +
+    templates.map((template) => '<option value="' + esc(template.id) + '">' + esc(template.name) + '</option>').join("");
+  $("#templateSelect").value = templates.some((item) => item.id === selectedId) ? selectedId : "";
+  $("#deleteTemplate").disabled = !$("#templateSelect").value;
+}
+
+async function loadTemplates() {
+  try {
+    const response = await fetch("/api/templates");
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || "Şablonlar yüklenemedi.");
+    templates = Array.isArray(data.templates) ? data.templates : [];
+    paintTemplates();
+  } catch (error) {
+    setTemplateStatus(error.message, true);
+  }
+}
+
+$("#templateSelect").addEventListener("change", () => {
+  const template = templates.find((item) => item.id === $("#templateSelect").value);
+  $("#templateName").value = template?.name || "";
+  $("#message").value = template?.content || "";
+  $("#deleteTemplate").disabled = !template;
+  setTemplateStatus(template ? "Şablon yüklendi. Kişi adı sohbet açılırken otomatik yerleştirilecek." : "");
+  $("#previewText").textContent = "";
 });
 
-let waPanelPassword = "";
-let waPollTimer = null;
-let waPollStartedAt = 0;
-const waAuthHeaders = () => ({ Authorization: "Bearer " + waPanelPassword });
-
-async function waFetch(url, options = {}, timeoutMs = 10000) {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    return await fetch(url, { ...options, signal: controller.signal });
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-function setWaStatus(status, message) {
-  const labels = {
-    disconnected: "Bağlı değil",
-    connecting: "Bağlanıyor…",
-    qr: "QR bekleniyor",
-    connected: "Bağlandı",
-    logged_out: "Oturum kapandı",
-    error: "Bağlantı hatası"
-  };
-  $("#waStatus").textContent = labels[status] || status;
-  $("#waStatus").className = "pill " + (status === "connected" ? "" : "no");
-  if (message) $("#waMessage").textContent = message;
-  $("#waLogout").hidden = status !== "connected";
-}
-
-async function refreshWhatsAppStatus() {
-  let response;
-  try {
-    response = await waFetch("/api/whatsapp/status", { headers: waAuthHeaders() }, 8000);
-  } catch (error) {
-    throw new Error(error.name === "AbortError"
-      ? "Sunucudan durum yanıtı 8 saniyede gelmedi."
-      : "Sunucuya ulaşılamadı: " + error.message);
-  }
-
-  let data;
-  try { data = await response.json(); }
-  catch { throw new Error("Sunucudan geçerli yanıt alınamadı (HTTP " + response.status + ")."); }
-  if (!response.ok) throw new Error(data.error || "WhatsApp durumu alınamadı (HTTP " + response.status + ").");
-
-  let message = data.error || "";
-  if (!message && data.status === "connecting") message = "WhatsApp oturumu hazırlanıyor; QR kod bekleniyor…";
-  if (!message && data.status === "qr") message = "Telefonunda WhatsApp → Bağlı Cihazlar → Cihaz Bağla yolunu izle.";
-  if (!message && data.status === "connected") message = "WhatsApp hesabı bağlandı.";
-  if (!message && data.status === "disconnected") message = "WhatsApp bağlantısı kurulamadı. Tekrar deneyebilirsin.";
-  setWaStatus(data.status, message);
-
-  if (data.qr) {
-    $("#waQr").src = data.qr;
-    $("#waQrWrap").hidden = false;
-  } else {
-    $("#waQrWrap").hidden = true;
-  }
-
-  if (["connected", "logged_out", "error"].includes(data.status)) {
-    if (waPollTimer) clearInterval(waPollTimer);
-    waPollTimer = null;
-  } else if (data.status === "connecting" && Date.now() - waPollStartedAt > 45000) {
-    if (waPollTimer) clearInterval(waPollTimer);
-    waPollTimer = null;
-    $("#waMessage").textContent = "45 saniyedir QR/bağlantı yanıtı gelmedi. Sunucu tarafında WhatsApp bağlantısı takılmış olabilir.";
-  }
-}
-
-$("#waConnect").addEventListener("click", async () => {
-  waPanelPassword = $("#waPassword").value.trim();
-  if (!waPanelPassword) {
-    $("#waMessage").textContent = "Panel parolasını gir.";
-    return;
-  }
-
-  const button = $("#waConnect");
+$("#saveTemplate").addEventListener("click", async () => {
+  const name = $("#templateName").value.trim();
+  const content = normalizeTemplateContent($("#message").value);
+  if (!name) return setTemplateStatus("Şablona bir ad ver.", true);
+  if (!content || content === "{{isim}},") return setTemplateStatus("Önce mesaj metnini yaz.", true);
+  const button = $("#saveTemplate");
   button.disabled = true;
-  if (waPollTimer) clearInterval(waPollTimer);
-  waPollTimer = null;
-  waPollStartedAt = Date.now();
-  setWaStatus("connecting", "Sunucuya bağlantı isteği gönderiliyor…");
-
   try {
-    const response = await waFetch("/api/whatsapp/connect", {
+    const response = await fetch("/api/templates", {
       method: "POST",
-      headers: waAuthHeaders()
-    }, 10000);
-
-    let data;
-    try { data = await response.json(); }
-    catch { throw new Error("Bağlantı isteğinden geçerli yanıt alınamadı (HTTP " + response.status + ")."); }
-    if (!response.ok) throw new Error(data.error || "Bağlantı başlatılamadı (HTTP " + response.status + ").");
-
-    setWaStatus(data.status, "İstek sunucuya ulaştı. WhatsApp oturumu hazırlanıyor…");
-    await refreshWhatsAppStatus();
-    if (!waPollTimer) {
-      waPollTimer = setInterval(() => {
-        refreshWhatsAppStatus().catch((error) => { $("#waMessage").textContent = error.message; });
-      }, 2000);
-    }
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id: $("#templateSelect").value || undefined, name, content })
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || "Şablon kaydedilemedi.");
+    templates = data.templates || templates;
+    $("#message").value = data.template.content;
+    paintTemplates(data.template.id);
+    setTemplateStatus("Şablon kaydedildi.");
   } catch (error) {
-    setWaStatus("error", error.name === "AbortError"
-      ? "Bağlantı isteği 10 saniyede yanıtlanmadı."
-      : error.message);
+    setTemplateStatus(error.message, true);
   } finally {
     button.disabled = false;
   }
 });
 
-$("#waLogout").addEventListener("click", async () => {
-  if (!confirm("WhatsApp bağlantısını kesmek ve kayıtlı oturumu silmek istiyor musun?")) return;
+$("#deleteTemplate").addEventListener("click", async () => {
+  const id = $("#templateSelect").value;
+  if (!id || !confirm("Seçili şablonu silmek istiyor musun?")) return;
   try {
-    const response = await waFetch("/api/whatsapp/logout", {
-      method: "POST",
-      headers: waAuthHeaders()
-    }, 10000);
+    const response = await fetch("/api/templates/" + encodeURIComponent(id), { method: "DELETE" });
     const data = await response.json();
-    if (!response.ok) throw new Error(data.error || "Bağlantı kesilemedi.");
-    if (waPollTimer) clearInterval(waPollTimer);
-    waPollTimer = null;
-    $("#waQrWrap").hidden = true;
-    setWaStatus(data.status, "WhatsApp oturumu kapatıldı.");
+    if (!response.ok) throw new Error(data.error || "Şablon silinemedi.");
+    templates = data.templates || [];
+    paintTemplates("");
+    $("#templateName").value = "";
+    $("#message").value = "";
+    setTemplateStatus("Şablon silindi.");
   } catch (error) {
-    $("#waMessage").textContent = error.message;
+    setTemplateStatus(error.message, true);
   }
 });
 
+$("#preview").addEventListener("click", () => {
+  const exampleName = contacts[0]?.name || "Örnek İsim";
+  $("#previewText").textContent = renderMessage($("#message").value, exampleName) || "Henüz mesaj yazılmadı.";
+});
+
+loadTemplates();
 paint();
