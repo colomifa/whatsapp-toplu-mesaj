@@ -82,12 +82,24 @@ async function startWhatsApp() {
         console.log("WhatsApp Web connected");
       }
       if (connection === "close") {
-        const code = lastDisconnect?.error?.output?.statusCode;
+        const disconnectError = lastDisconnect?.error;
+        const code = disconnectError?.output?.statusCode ?? disconnectError?.statusCode ?? "bilinmiyor";
+        const reason = disconnectError?.message || "WhatsApp bağlantıyı kapattı; ayrıntı alınamadı.";
         waSocket = null;
         waQr = null;
         waStatus = code === DisconnectReason.loggedOut ? "logged_out" : "disconnected";
+        waError = `WhatsApp bağlantısı kapandı. Kod: ${code}. Ayrıntı: ${reason}`;
+        console.error("WhatsApp connection closed:", {
+          code,
+          reason,
+          stack: disconnectError?.stack
+        });
         if (code !== DisconnectReason.loggedOut) {
-          setTimeout(() => startWhatsApp().catch((error) => console.error("WhatsApp reconnect error:", error)), 5000);
+          setTimeout(() => startWhatsApp().catch((error) => {
+            waStatus = "error";
+            waError = `WhatsApp yeniden başlatılamadı: ${error?.message || String(error)}`;
+            console.error("WhatsApp reconnect error:", error?.stack || error);
+          }), 5000);
         }
       }
     });
