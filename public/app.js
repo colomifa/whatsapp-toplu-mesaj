@@ -2,6 +2,7 @@ const contacts = [];
 const sent = new Set();
 let templates = [];
 const TEMPLATE_CACHE_KEY = "wa-panel-templates-v1";
+const CONTACTS_CACHE_KEY = "wa-panel-contacts-v1";
 const $ = (selector) => document.querySelector(selector);
 
 const norm = (value) => {
@@ -16,6 +17,28 @@ function esc(value) {
   return String(value).replace(/[&<>"']/g, (char) => ({
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
   })[char]);
+}
+
+function saveContactState() {
+  try {
+    localStorage.setItem(CONTACTS_CACHE_KEY, JSON.stringify({ contacts, sent: Array.from(sent) }));
+  } catch (error) {
+    console.warn("Kişi listesi tarayıcıya kaydedilemedi:", error);
+    $("#importStatus").textContent = "Tarayıcı depolama alanı dolu olabilir; liste kalıcı kaydedilemedi.";
+  }
+}
+
+function restoreContactState() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(CONTACTS_CACHE_KEY) || "null");
+    if (!saved || !Array.isArray(saved.contacts)) return;
+    for (const contact of saved.contacts) {
+      if (contact && contact.id && contact.phone) contacts.push(contact);
+    }
+    if (Array.isArray(saved.sent)) saved.sent.forEach((id) => sent.add(id));
+  } catch (error) {
+    console.warn("Kayıtlı kişi listesi okunamadı:", error);
+  }
 }
 
 function paint() {
@@ -55,6 +78,7 @@ $("#rows").addEventListener("click", (event) => {
     if (!message.trim()) return alert("Önce mesaj yaz.");
     window.open("https://wa.me/" + contact.phone + "?text=" + encodeURIComponent(message), "_blank", "noopener");
     sent.add(contact.id);
+    saveContactState();
     paint();
   }
 });
@@ -86,6 +110,7 @@ $("#import").addEventListener("click", async () => {
       });
       added++;
     }
+    saveContactState();
     paint();
     $("#importStatus").textContent = added + " kişi eklendi · " + duplicates + " tekrar/boş numara atlandı · Sayfa: " + result.sheet;
   } catch (error) {
@@ -106,6 +131,7 @@ $("#clearContacts").addEventListener("click", () => {
   if (!confirm(contacts.length + " kişiyi ve gönderim durumlarını listeden silmek istiyor musun?")) return;
   contacts.splice(0, contacts.length);
   sent.clear();
+  saveContactState();
   $("#filter").value = "";
   paint();
   $("#importStatus").textContent = "Kişi listesi temizlendi.";
@@ -243,5 +269,6 @@ $("#preview").addEventListener("click", () => {
   $("#previewText").textContent = renderMessage($("#message").value, exampleName) || "Henüz mesaj yazılmadı.";
 });
 
+restoreContactState();
 loadTemplates();
 paint();
