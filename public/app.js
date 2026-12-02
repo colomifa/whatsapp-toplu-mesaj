@@ -6,3 +6,88 @@ $("#import").onclick=async()=>{const f=$("#file").files[0];if(!f)return alert("�
 $("#filter").oninput=paint;$("#preview").onclick=()=>{$("#previewText").textContent=$("#message").value.trim()||"Henüz mesaj yazılmadı."};
 window.openChat=id=>{const c=contacts.find(x=>x.id===id);const msg=$("#message").value.trim();if(!c||!c.valid||!c.consent)return;if(!msg)return alert("Önce mesaj yaz.");window.open("https://wa.me/"+c.phone+"?text="+encodeURIComponent(msg),"_blank","noopener")};
 window.markSent=id=>{if(confirm("Bu kişiye WhatsApp içinde mesajı gönderdiğini onaylıyor musun?")){sent.add(id);paint()}};paint();
+
+// WhatsApp Web QR pairing. The server requires PANEL_PASSWORD before revealing a QR code.
+let waPanelPassword = "";
+let waPollTimer = null;
+const waAuthHeaders = () => ({ "Authorization": "Bearer " + waPanelPassword });
+
+function setWaStatus(status, message) {
+  const labels = {
+    disconnected: "Bağlı değil",
+    connecting: "Bağlanıyor…",
+    qr: "QR bekleniyor",
+    connected: "Bağlandı",
+    logged_out: "Oturum kapandı",
+    error: "Bağlantı hatası"
+  };
+  const el = $("#waStatus");
+  if (el) {
+    el.textContent = labels[status] || status;
+    el.className = "pill " + (status === "connected" ? "" : "no");
+  }
+  if (message) $("#waMessage").textContent = message;
+  $("#waLogout").hidden = status !== "connected";
+}
+
+async function refreshWhatsAppStatus() {
+  const response = await fetch("/api/whatsapp/status", { headers: waAuthHeaders() });
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error || "WhatsApp durumu alınamadı.");
+  setWaStatus(data.status, data.error || "");
+  if (data.qr) {
+    $("#waQr").src = data.qr;
+    $("#waQrWrap").hidden = false;
+    $("#waMessage").textContent = "Telefonunda WhatsApp → Bağlı Cihazlar → Cihaz Bağla yolunu izle.";
+  } else {
+    $("#waQrWrap").hidden = true;
+  }
+  if (data.status === "connected" || data.status === "logged_out" || data.status === "error") {
+    if (waPollTimer) clearInterval(waPollTimer);
+    waPollTimer = null;
+  }
+}
+
+$("#waConnect").onclick = async () => {
+  waPanelPassword = $("#waPassword").value;
+  if (!waPanelPassword) {
+    $("#waMessage").textContent = "Panel parolasını gir. Parola henüz ayarlanmadıysa önce Railway'de PANEL_PASSWORD tanımlanmalı.";
+    return;
+  }
+  $("#waConnect").disabled = true;
+  setWaStatus("connecting", "WhatsApp bağlantısı başlatılıyor…");
+  try {
+    const response = await fetch("/api/whatsapp/connect", {
+      method: "POST",
+      headers: waAuthHeaders()
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || "Bağlantı başlatılamadı.");
+    await refreshWhatsAppStatus();
+    if (!waPollTimer) waPollTimer = setInterval(() => refreshWhatsAppStatus().catch((e) => {
+      $("#waMessage").textContent = e.message;
+    }), 2000);
+  } catch (error) {
+    $("#waMessage").textContent = error.message;
+  } finally {
+    $("#waConnect").disabled = false;
+  }
+};
+
+$("#waLogout").onclick = async () => {
+  if (!confirm("WhatsApp bağlantısını kesmek ve kayıtlı oturumu silmek istiyor musun?")) return;
+  try {
+    const response = await fetch("/api/whatsapp/logout", {
+      method: "POST",
+      headers: waAuthHeaders()
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || "Bağlantı kesilemedi.");
+    if (waPollTimer) clearInterval(waPollTimer);
+    waPollTimer = null;
+    $("#waQrWrap").hidden = true;
+    setWaStatus(data.status, "WhatsApp oturumu kapatıldı.");
+  } catch (error) {
+    $("#waMessage").textContent = error.message;
+  }
+};
